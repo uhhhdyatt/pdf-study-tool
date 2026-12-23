@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PDF 공부 도구</title>
+<meta name="claude:search" content="PDF를 올려 막힌 부분에 동그라미를 치고 댓글을 달면 클로드의 답이 그 자리에 남는 공부 도구입니다. PDF 위에 펜과 형광펜으로 필기하고, 질문했던 내용으로 새 문제를 만들어 손으로 풀면 채점해 줍니다. 흰 종이와 빨강, 파랑, 검정 볼펜 색으로 꾸몄습니다. PDF 질문 노트, 필기 앱, 복습 퀴즈, PDF study reader, annotated PDF Q&A.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="lib/katex.min.css">
+<style>
+/* 볼펜 세 자루: 빨강은 동그라미, 파랑은 내가 쓴 말, 검정은 답 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#171716);--ink:light-dark(#121212,#f2f2ee);--sub:light-dark(#5c5c58,#a9a9a2);--line:light-dark(#d4d4cf,#3b3b38);--desk:light-dark(#d9d9d4,#262624);--soft:light-dark(#f1f1ee,#242422);--red:#dc2318;--redtext:light-dark(#c41c12,#ff8278);--blue:light-dark(#1a3fc4,#9db4ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;display:flex;flex-direction:column;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}a{color:inherit}h1,h2,h3,p{margin:0}
+button,.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;text-decoration:none}
+button:hover{background:var(--soft)}button:disabled{opacity:.45;cursor:default}
+.main{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}.main:hover{background:#b91a11}
+.plain{border-color:transparent;background:none}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input[type=search],input[type=text],select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:8px 12px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#bar{flex:none;display:flex;align-items:center;gap:4px;height:60px;padding:0 max(12px,2vw);border-bottom:1px solid var(--line)}
+#bar nav{display:flex;gap:4px;height:100%}#bar nav a{display:flex;align-items:center;padding:0 12px;text-decoration:none;font-weight:500;color:var(--sub);border-bottom:3px solid transparent;border-top:3px solid transparent}
+#bar nav a[aria-current]{color:var(--ink);font-weight:700;border-bottom-color:var(--red)}
+#bar .grow{flex:1}#title{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask[aria-pressed=true],#pen[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+#note{flex:none;background:var(--ink);color:var(--bg);padding:10px max(16px,2vw);font-size:15px}
+#see[aria-pressed=true]{background:var(--soft);border-color:var(--line)}#see[aria-pressed=true] .off{display:none}
+@media(max-width:640px){#toList span,#see span,#pen span{display:none}#toList,#see,#pen{padding:0 10px}#bar nav a{padding:0 9px}#bar{padding:0 6px}#gear{padding:0 10px}}
+</style>
+<header id="bar">
+  <nav id="tabs" aria-label="화면"><a href="#home" id="tabHome">내 PDF</a><a href="#questions" id="tabQ">질문 모음</a><a href="#quiz" id="tabZ">복습 퀴즈</a></nav>
+  <button class="plain" id="back" hidden aria-label="뒤로" style="padding:0 12px"><svg class="i" viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+  <span id="title" hidden></span>
+  <button class="plain" id="see" hidden aria-pressed="false" title="단축키 V"><svg class="i" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="off" d="M4 20 20 4"/></svg><span id="seeText">질문 보기</span></button>
+  <button class="plain" id="toList" hidden aria-label="이 PDF의 질문 모아 보기"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span id="toListText"></span></button>
+  <span class="grow" id="gap"></span>
+  <button class="plain" id="gear" aria-label="설정"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+  <button id="pen" hidden aria-pressed="false" title="단축키 P"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z M13 7l4 4"/></svg><span>필기</span></button>
+  <button class="main" id="ask" hidden aria-pressed="false" title="단축키 Q"><svg class="i" viewBox="0 0 24 24"><path d="M19 8C16 3 7 3 4 8s0 12 8 12 11-7 7-12c-1-2-4-4-8-3"/></svg><span id="askText">질문</span></button>
+</header>
+<div id="note" role="status" hidden></div>
+
+<style>
+/* 필기 도구: 쪽을 가리지 않도록 위쪽에 따로 한 줄을 씁니다 */
+#kit{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:4px max(10px,2vw);border-bottom:1px solid var(--line);background:var(--bg)}
+#kit button{border-color:transparent;background:none;padding:0 12px}#kit button:hover{background:var(--soft)}#kit .t[aria-pressed=true]{background:var(--soft);border-color:var(--ink);font-weight:600}
+#sws,.seg{display:flex}.seg button{white-space:nowrap}#kit .seg button[aria-pressed=true]{background:var(--soft);border-color:var(--ink);font-weight:600}
+#flash{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:#121212e6;color:#fff;font-weight:600;padding:12px 22px;border-radius:24px;z-index:30;pointer-events:none}
+#ring{position:fixed;border:1.500px solid #333;background:#ffffff59;border-radius:50%;pointer-events:none;z-index:25;box-shadow:0 0 0 1px #fff}
+#kit .sep{width:1px;height:26px;background:var(--line);margin:0 4px}
+#kit .sw{width:44px;padding:0}#kit .sw i{width:24px;height:24px;border-radius:50%;border:1px solid #0003;display:block}#kit .sw[aria-pressed=true] i{outline:2px solid var(--ink);outline-offset:3px}
+#kit label{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer;padding:0 6px}#kit input[type=range]{width:120px;accent-color:var(--ink);min-height:44px;cursor:pointer}#kit input[type=checkbox]{width:20px;height:20px;accent-color:var(--red)}
+#wbox{width:44px;height:36px;display:grid;place-items:center;background:#fff;border:1px solid var(--line);border-radius:4px;overflow:hidden}#wbox i{display:block;border-radius:50%}
+#saved{margin-left:auto;font-size:14px;color:var(--sub)}
+#finger2Box svg{display:none}
+@media(max-width:1020px){#kit{gap:2px}#kit .t{padding:0 11px}#kit .t span{display:none}#kit label span:not(#wbox){display:none}#finger2Box svg{display:block}#kit input[type=range]{width:96px}#saved{display:none}}
+@media(max-width:640px){#kit button.t{padding:0 10px}#kit .t span{display:none}.seg button{padding:0 8px}#kit .sep{display:none}#kit input[type=range]{width:88px}}
+</style>
+<div id="kit" role="toolbar" aria-label="필기 도구" hidden>
+  <button class="t" data-t="p" title="단축키 P"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z M13 7l4 4"/></svg><span>펜</span></button>
+  <button class="t" data-t="h" title="단축키 H"><svg class="i" viewBox="0 0 24 24"><path d="M9 11l7-8 5 5-8 7zM9 11l4 4-3 3H6v-3zM3 21h18"/></svg><span>형광펜</span></button>
+  <button class="t" data-t="e" title="단축키 E"><svg class="i" viewBox="0 0 24 24"><path d="M8 20l-5-5L14 4l7 7-9 9zM8.500 9.500l7 7M8 20h13"/></svg><span>지우개</span></button>
+  <i class="sep"></i><span class="kp" id="sws" role="group" aria-label="색"></span>
+  <span class="ke seg" role="group" aria-label="지우개 종류" hidden><button data-m="0">획 지우개</button><button data-m="1">부분 지우개</button></span>
+  <label id="wideBox" for="wide"><span>굵기</span><input type="range" id="wide"><span id="wbox"><i></i></span></label>
+  <i class="sep"></i><button id="undo" aria-label="되돌리기" title="되돌리기 (Ctrl+Z)"><svg class="i" viewBox="0 0 24 24"><path d="M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3" transform="translate(0 -2)"/></svg></button><button id="redo" aria-label="다시 하기" title="다시 하기 (Ctrl+Shift+Z)"><svg class="i" viewBox="0 0 24 24"><path d="M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3" transform="translate(0 -2)"/></svg></button>
+  <label id="finger2Box" title="손가락으로 그리기" hidden><input type="checkbox" id="finger2" aria-label="손가락으로 그리기"><svg class="i" viewBox="0 0 24 24"><path d="M9 11V4.500a1.500 1.500 0 013 0V11l5.500 1.200a2 2 0 011.500 2.200L18 21H10l-5-6.500a1.600 1.600 0 012.500-2z"/></svg><span>손가락으로 그리기</span></label>
+  <span id="saved" role="status"></span>
+</div>
+<div id="flash" role="status" hidden></div><div id="ring" hidden></div>
+
+<style>
+#home,#questions,#quiz{flex:1;overflow:auto}#lib,#questions,#quiz{padding-bottom:48px}
+.wrap{max-width:1240px;margin:0 auto;padding:28px max(16px,3vw)}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:24px}.head h1{font-size:32px;line-height:1.1;font-weight:700;flex:1 1 auto}
+#empty{background:var(--red);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:center;gap:24px;min-height:100%;padding:32px max(24px,6vw);overflow:hidden}
+#empty h1{font-size:clamp(32px,4.4vw,52px);line-height:1.15;font-weight:700;margin-bottom:16px}#empty p{font-size:17px;max-width:30em;margin-bottom:24px}
+#empty .btn{background:#fff;color:#121212;border-color:#fff;font-weight:600;font-size:17px;min-height:52px;padding:0 24px}
+#empty svg{width:100%;height:auto;max-height:70vh;overflow:visible}
+@media(max-width:700px){#empty{grid-template-columns:1fr;padding-block:28px}#empty svg{max-height:38vh}}
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:28px 20px}
+.book{position:relative;display:flex;flex-direction:column}.book>a{display:block;text-decoration:none}
+.cover{display:block;aspect-ratio:1/1.3;background:var(--desk);border:1px solid var(--line);overflow:hidden}.cover img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.book b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;line-height:1.4;margin-top:10px}
+.book small{font-size:14px;color:var(--sub)}.book .cnt{position:absolute;top:-10px;left:-10px;min-width:34px;height:34px;padding:0 8px;border-radius:17px;background:var(--red);color:#fff;font-weight:700;display:grid;place-items:center;font-size:15px}
+.book small.up{color:var(--red)}.book .tolocal{align-self:flex-start;font-size:14px;min-height:40px;padding:0 12px;margin:6px 0 2px}
+#visitor p{background:var(--soft);border-left:4px solid var(--red);padding:14px 18px;margin:16px 0 0}
+.book .more{align-self:flex-start;margin-left:-12px;font-size:14px;padding:0 12px;color:var(--sub)}
+#busy{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;background:var(--soft);padding-block:12px;max-width:none}#busy p{flex:1 1 260px}#busy progress{flex:1 1 160px;max-width:320px;height:12px;accent-color:var(--red)}.drop{outline:4px dashed var(--red);outline-offset:-12px}
+#usage{margin-top:32px;font-size:14px;color:var(--sub)}
+</style>
+<main id="home">
+  <div id="visitor" class="wrap" hidden><p>이 페이지는 공개된 원본이라 여기서는 저장할 수 없습니다. 쓰려면 이 아티팩트를 복제해 내 사본을 만들어 주세요. 사본에서는 PDF, 필기, 질문이 모두 내 계정에만 저장되고, 클로드 답변과 채점은 내 사용량을 씁니다.</p></div>
+  <p id="wait" class="wrap">저장된 PDF를 불러오는 중입니다.</p>
+  <section id="empty" hidden>
+    <div><h1>막힌 곳에 동그라미를 치고 물어보세요</h1><p>PDF를 열고 모르는 부분에 댓글을 달면, 클로드의 답이 그 자리에 남습니다. PDF 파일은 이 기기에 두고 필기와 질문만 저장하므로 권수에 제한이 없습니다.</p><label class="btn" for="file">PDF 추가</label></div>
+    <svg viewBox="0 0 560 460" aria-hidden="true">
+      <path d="M96 30 466 8l26 438-370 22z" fill="#a8150d"/><path d="M80 14 450-8l26 438-370 22z" fill="#fff"/>
+      <g transform="translate(112 34) rotate(-3.4)" stroke="#bcbcb6" stroke-width="7" stroke-linecap="round"><path d="M0 12h190" stroke="#121212" stroke-width="11"/><path d="M0 52h300M0 76h286M0 100h296M0 124h150"/><path d="M0 290h300M0 314h280M0 338h296M0 362h210"/>
+      <g stroke="#121212" stroke-width="5" fill="none"><path d="M62 246V166M50 238h210"/><path d="M62 226c46-4 60-70 96-70s46 56 92 58"/></g></g>
+      <path d="M392 148c-40-34-212-36-246 22-30 52 26 118 136 116 112-2 160-58 136-104-16-30-60-46-112-46" fill="none" stroke="#dc2318" stroke-width="8" stroke-linecap="round"/>
+      <path d="M352 268h196v104H404l-34 30 4-30h-22z" fill="#121212"/><g stroke="#fff" stroke-width="6" stroke-linecap="round"><path d="M374 296h150M374 320h130M374 344h86"/></g>
+    </svg>
+  </section>
+  <div class="wrap" id="lib" hidden>
+    <div class="head"><h1>내 PDF</h1><label class="btn main" for="file">PDF 추가</label></div>
+    <div id="shelf"></div><p id="usage"></p>
+  </div>
+  <input type="file" id="file" accept="application/pdf,.pdf" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1" aria-label="PDF 파일 선택"><input type="file" id="file1" accept="application/pdf,.pdf" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1" aria-label="책의 PDF 파일 선택">
+</main>
+
+<style>
+#filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px}#filters input{flex:2 1 220px}#filters select{flex:1 1 150px}
+#list h2{font-size:20px;margin:32px 0 4px;padding-top:16px;border-top:3px solid var(--ink)}
+.qa{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:20px;padding:20px 0;border-bottom:1px solid var(--line)}
+.qa figure{margin:0}.qa figure img{display:block;width:100%;max-height:200px;object-fit:contain;object-position:left top;background:#fff;border:1px solid var(--line)}
+.qa .noimg{height:90px;background:var(--soft)}.qa small{font-size:14px;color:var(--sub)}
+.qa .ask{color:var(--blue);font-weight:600;font-size:17px;white-space:pre-wrap}.qa summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+.qa .row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.qa .row button{font-size:15px}
+@media(max-width:640px){.qa{grid-template-columns:1fr;gap:10px}}
+</style>
+<main id="questions" hidden>
+  <div class="wrap"><div class="head"><h1>질문 모음</h1></div>
+    <div id="filters"><input type="search" id="find" placeholder="질문과 답에서 찾기" aria-label="질문과 답에서 찾기"><select id="byPdf" aria-label="PDF 고르기"></select><select id="order" aria-label="순서"><option value="page">쪽 순서</option><option value="new">최근 순서</option></select></div>
+    <div id="list"></div></div>
+</main>
+
+<style>
+#reader{flex:1;position:relative;background:var(--desk);overflow:hidden}
+#scroll{position:absolute;inset:0;overflow:auto;touch-action:pan-x pan-y;overscroll-behavior:contain}
+#scroll.draw,#scroll.draw .page,.pad.edit{cursor:crosshair}#scroll.draw.rub .page,.rub .pad.edit{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='9' fill='%23fff8' stroke='%23000'/%3E%3C/svg%3E") 11 11,crosshair}#scroll.lock,#scroll.lock *{touch-action:none}#scroll.draw,#scroll.draw .page{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#sheet{position:relative}.slide .page{transition:left .18s ease-out}.page{position:absolute;background:#fff;box-shadow:0 1px 4px #0003}.page canvas{position:absolute;inset:0;width:100%;height:100%}
+.page{isolation:isolate}.page svg,.pad svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}svg.ink{pointer-events:none}svg.ink path{fill:none;stroke-linecap:round;stroke-linejoin:round}svg.hl{mix-blend-mode:multiply}svg.wet{will-change:transform}.page .marks path{fill:transparent;stroke:var(--red);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;cursor:pointer}
+.page .marks path.on{stroke-width:2}.draw .page .marks path{pointer-events:none}.page .marks path.live{pointer-events:none}
+.dot{position:absolute;min-height:0;width:24px;height:24px;padding:0;margin:-12px 0 0 -12px;border-radius:50%;background:var(--red);border:1px solid #fff;color:#fff;font-weight:700;font-size:13px;line-height:1}.dot::after{content:"";position:absolute;inset:-11px}.dot:hover,.dot.on{background:#121212}
+.chip{position:absolute;display:block;text-align:left;width:376px;min-height:0;padding:10px 14px;white-space:normal;border:0;border-left:0;box-shadow:0 1px 3px #0002;line-height:1.45;font-size:15px}
+.chip b{color:var(--blue);font-weight:600}.chip i{font-style:normal;color:var(--redtext);font-weight:700;margin-right:8px}.chip span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.chip .a{color:var(--sub);-webkit-line-clamp:1;font-size:14px}
+#card{position:absolute;z-index:3;background:var(--bg);border-radius:8px;box-shadow:0 6px 28px #0005;display:flex;flex-direction:column;overflow:hidden}
+#card header{flex:none;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 14px;border-bottom:1px solid var(--line)}#card header b{flex:1;font-weight:600}#card header i{font-style:normal;display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;background:var(--red);color:#fff;font-size:14px;margin-right:8px}#card header button{padding:0 11px}
+#thread{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;padding:0 16px}
+.turn{padding:14px 0}.turn+.turn.u{border-top:1px solid var(--line)}.turn.u{color:var(--blue);font-weight:500;white-space:pre-wrap;padding-bottom:4px}
+.read{background:var(--soft);padding:10px 12px;font-size:14px;line-height:1.5;margin:2px 0 12px;max-height:9.5em;overflow:auto}.read b{display:block;font-weight:600;color:var(--sub)}
+.md>*:first-child{margin-top:0}.read .md>*:last-child{margin-bottom:0}.md p,.md ul,.md ol,.md table,.md pre{margin:0 0 10px}.md h1,.md h2,.md h3,.md h4{font-size:16px;font-weight:700;margin:16px 0 6px}.md ul,.md ol{padding-left:22px}.md li{margin:3px 0}.md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:15px}.md td,.md th{border:1px solid var(--line);padding:5px 9px}.md pre{overflow-x:auto;background:var(--soft);padding:10px;font-size:14px}.md blockquote{margin:0 0 10px;padding-left:12px;border-left:2px solid var(--line);color:var(--sub)}.md hr{border:0;border-top:1px solid var(--line)}
+.md .katex-display{overflow:auto hidden;margin:.5em 0;padding:4px 0}.md .katex{font-size:1.1em}.md .katex-display>.katex{white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;margin-left:-10px}.tools button{font-size:14px;padding:0 10px;color:var(--sub)}
+.think{color:var(--sub);animation:p 1.4s infinite alternate}@keyframes p{to{opacity:.45}}.bad{color:var(--redtext);font-size:15px}
+#form{flex:none;display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--line)}#form textarea{flex:1;resize:none;line-height:1.5;max-height:150px;color:var(--blue)}#form textarea::placeholder{color:var(--sub)}
+#pill{position:absolute;z-index:4;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;background:var(--bg);border-radius:24px;box-shadow:0 2px 12px #0004;padding:0 6px;white-space:nowrap}
+#pill button{border:0;background:none;padding:0 11px}#pill input{width:3.4em;text-align:center;border:0;background:var(--soft);min-height:32px;padding:2px}#pill span{color:var(--sub);padding:0 6px;font-size:15px}
+#hint{position:absolute;z-index:4;left:50%;top:12px;transform:translateX(-50%);background:#121212;color:#fff;border-radius:6px;padding:8px 16px;display:flex;flex-wrap:wrap;gap:0 18px;justify-content:center;font-size:15px;width:max-content;max-width:calc(100% - 24px)}#hint label{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}#hint p{display:flex;align-items:center}#hint input{width:20px;height:20px;accent-color:var(--red)}
+#load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:14px;background:var(--desk);padding:24px;z-index:5}#load progress{width:240px;accent-color:var(--red);margin:auto}#loadText{font-size:18px;font-weight:600}#loadPick{display:grid;gap:14px;max-width:440px;justify-items:center}#loadPick[hidden]{display:none}#loadSub{color:var(--sub)}
+</style>
+<main id="reader" hidden>
+  <div id="scroll" tabindex="0" aria-label="PDF 쪽"><div id="sheet">
+    <section id="card" hidden aria-label="질문과 답">
+      <header><b id="cardHead"></b><button class="plain" id="del" aria-label="질문 지우기"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button><button class="plain" id="shut" aria-label="닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>
+      <div id="thread"></div>
+      <div id="form"><textarea id="say" rows="2" aria-label="질문 쓰기"></textarea><button class="main" id="send">보내기</button></div>
+    </section></div></div>
+  <div id="hint" hidden><p id="hintText">마우스나 펜으로 동그라미를 쳐 주세요</p><label id="fingerBox" hidden><input type="checkbox" id="finger">손가락으로 그리기</label></div>
+  <div id="pill"><button id="zoomOut" aria-label="축소"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="zoomFit" aria-label="화면 너비에 맞추기">100%</button><button id="zoomIn" aria-label="확대"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button><input type="text" inputmode="numeric" id="goto" aria-label="쪽 번호로 이동"><span id="total"></span></div>
+  <div id="load" hidden><p id="loadText"></p><progress id="loadBar" max="1"></progress><div id="loadPick" hidden><p id="loadSub"></p><button class="main" id="pickBtn">파일 고르기</button></div></div>
+</main>
+
+<style>
+.score{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;background:var(--red);color:#fff;padding:18px 22px;margin-bottom:28px}.score b{font-size:22px;font-weight:700;flex:1 1 220px;line-height:1.3}.score button{background:#fff;color:#121212;border-color:#fff;font-weight:600}
+#making{background:var(--soft);padding:16px 20px;margin-bottom:28px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}#making p{flex:1 1 260px}
+.zs{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 24px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}.zs:first-child{border-top:3px solid var(--ink)}.zs h2{font-size:17px;font-weight:600;line-height:1.45}.zs small{font-size:14px;color:var(--sub)}.zs .row{display:flex;gap:4px}
+.nums{display:flex;gap:4px}.num{position:relative;width:44px;height:44px;display:grid;place-items:center;font-weight:700;font-size:18px;padding:0;border:0;background:none;border-radius:6px}.num svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#dc2318;stroke-width:2.500;stroke-linecap:round;pointer-events:none}
+@media(max-width:640px){.zs{grid-template-columns:1fr auto}.zs>div:first-child{grid-column:1/-1}}
+.pick{display:flex;gap:14px;align-items:flex-start;padding:14px 4px;border-bottom:1px solid var(--line);cursor:pointer}.pick:hover{background:var(--soft)}.pick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--red);flex:none}.pick b{display:block;color:var(--blue);font-weight:600}.pick span{font-size:14px;color:var(--sub)}
+#pickBar{position:sticky;bottom:-48px;margin-bottom:-48px;background:var(--bg);border-top:1px solid var(--line);padding:12px 0;display:flex;align-items:center;gap:12px}#pickBar p{flex:1}
+#pickList h2{font-size:20px;margin:24px 0 4px}
+</style>
+<main id="quiz" hidden><div class="wrap">
+  <div id="zHome"><div class="head"><h1>복습 퀴즈</h1><button class="main" id="zNew">새 문제 만들기</button></div>
+    <div id="making" hidden role="status"><p></p><button id="zStop">중지</button></div><div id="zWrong"></div><div id="zList"></div></div>
+  <div id="zPick" hidden><div class="head"><h1>어떤 질문을 복습할까요?</h1></div><p>고른 질문과 비슷한 새 문제를 3개 만듭니다. 질문은 3개까지 고를 수 있습니다.</p>
+    <div id="pickList"></div><div id="pickBar"><p id="pickText"></p><button id="pickNo">취소</button><button class="main" id="pickGo">문제 만들기</button></div></div>
+</div></main>
+
+<style>
+#solve{flex:1;overflow:auto;background:var(--desk)}
+#sol{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:14px max(10px,1.5vw) 60px;max-width:1500px;margin:0 auto;align-items:start}
+#prob,#result{background:var(--bg);padding:16px 18px}#prob .md,#result .md{font-size:17px}#prob small{display:block;color:var(--sub);font-size:14px;margin-top:8px}
+#steps{display:flex;align-items:center;gap:4px;margin:-6px 0 8px -8px}#steps .num[aria-current]{background:var(--soft);outline:2px solid var(--ink);outline-offset:-2px}#steps span{color:var(--sub);font-size:15px;margin-left:8px}
+.pad{position:relative;background:#fff;box-shadow:0 1px 4px #0003;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y}.lock .pad{touch-action:none}
+.pad p{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#77776f;pointer-events:none;padding:20px}
+#acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px}#acts .grow{flex:1}
+#result h2{display:flex;align-items:center;gap:10px;font-size:24px;line-height:1.3;margin-bottom:12px}#result h2 svg{width:38px;height:38px;fill:none;stroke:var(--red);stroke-width:2.500;stroke-linecap:round;flex:none}
+#result .read{max-height:none;font-size:15px}#result details{border-top:1px solid var(--line);margin-top:12px}#result summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500;text-decoration:underline;text-underline-offset:4px}#result .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}#result .fine{font-size:14px;color:var(--sub)}
+#sol.graded #paper{order:2}
+@media(min-width:960px) and (orientation:landscape){#sol{grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto 1fr}#sol.left{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}#prob{grid-column:1;grid-row:1/3;position:sticky;top:14px;max-height:calc(100vh - 150px);overflow:auto}#paper{grid-column:2;grid-row:1}#result{grid-column:2;grid-row:2}.left #prob{grid-column:2}.left #paper,.left #result{grid-column:1}
+#sol.graded #prob{grid-row:1;position:static;max-height:none}#sol.graded #result{grid-column:1;grid-row:2}#sol.graded #paper{grid-row:1/3}#sol.graded.left #result{grid-column:2}}
+</style>
+<main id="solve" hidden tabindex="-1"><div id="sol">
+  <section id="prob" aria-label="문제"><div id="steps"></div><div id="ptext"></div><small id="pfrom"></small></section>
+  <section id="paper" aria-label="풀이 칸"><div class="pad" id="pad"></div><div id="acts"></div></section>
+  <section id="result" aria-label="채점 결과" hidden></section>
+</div></main>
+
+<style>
+dialog{border:0;border-radius:8px;background:var(--bg);color:var(--ink);padding:24px;width:min(420px,calc(100vw - 32px));box-shadow:0 10px 50px #0007}dialog::backdrop{background:#0008}dialog h2{font-size:20px;margin-bottom:10px;line-height:1.35}dialog .box{display:grid;gap:18px}#setup{width:min(460px,calc(100vw - 32px))}.hands{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hands label{position:relative;display:grid;align-content:start;justify-items:center;text-align:center;gap:2px;padding:14px 8px;border:2px solid var(--line);border-radius:8px;cursor:pointer}.hands label:has(:checked){border-color:var(--red)}.hands label:has(:focus-visible){outline:3px solid var(--blue);outline-offset:2px}.hands input{position:absolute;opacity:0;min-height:0}.hands svg{width:100%;max-width:150px;margin-bottom:6px}.hands span{font-size:14px;color:var(--sub)}.pg{fill:#fff;stroke:#8a8a84;stroke-width:1.5}.an{fill:var(--ink)}.ci{fill:none;stroke:var(--red);stroke-width:3}
+dialog .row{display:flex;gap:8px;justify-content:flex-end}
+#toast{position:fixed;z-index:20;left:50%;bottom:76px;transform:translateX(-50%);background:#121212;color:#fff;border-radius:6px;padding:6px 8px 6px 18px;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 24px);min-height:48px;width:max-content}#toast button{background:none;border:0;color:#fff;text-decoration:underline;text-underline-offset:4px;padding:0 12px}
+</style>
+<dialog id="ask2"><div class="box"><div><h2 id="dlgTitle"></h2><p id="dlgText"></p></div><input type="text" id="dlgInput" aria-label="PDF 이름"><div class="row"><button id="dlgNo">취소</button><button class="main" id="dlgYes"></button></div></div></dialog>
+<dialog id="setup" aria-labelledby="setupTitle"><div class="box"><h2 id="setupTitle">어느 손으로 쓰시나요?</h2>
+  <div class="hands">
+    <label><input type="radio" name="hand" id="handR"><svg viewBox="0 0 120 80" aria-hidden="true"><rect x="46" y="6" width="54" height="68" class="pg"/><rect x="6" y="20" width="34" height="36" class="an"/><ellipse cx="73" cy="36" rx="19" ry="11" class="ci"/></svg><b>오른손잡이</b><span>답이 왼쪽에 나옵니다</span></label>
+    <label><input type="radio" name="hand" id="handL"><svg viewBox="0 0 120 80" aria-hidden="true"><rect x="20" y="6" width="54" height="68" class="pg"/><rect x="80" y="20" width="34" height="36" class="an"/><ellipse cx="47" cy="36" rx="19" ry="11" class="ci"/></svg><b>왼손잡이</b><span>답이 오른쪽에 나옵니다</span></label>
+  </div><div class="row"><button class="main" id="setupOk">확인</button></div></div></dialog>
+<div id="toast" role="status" hidden><span id="toastText"></span><button id="toastBtn" hidden></button></div>
+
+<script src="lib/purify.min.js"></script>
+<script src="lib/marked.min.js"></script>
+<script src="lib/katex.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
